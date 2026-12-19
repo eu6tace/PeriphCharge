@@ -28,3 +28,7 @@ enable_testing()
 add_executable(PeriphChargeTests tests/x6_parser_tests.cpp src/x6_driver.cpp)
 target_include_directories(PeriphChargeTests PRIVATE include)
 add_test(NAME x6_parser_tests COMMAND PeriphChargeTests)
+
+add_executable(DeviceRegistryTests tests/device_registry_tests.cpp)
+target_include_directories(DeviceRegistryTests PRIVATE include)
+add_test(NAME device_registry_tests COMMAND DeviceRegistryTests)
