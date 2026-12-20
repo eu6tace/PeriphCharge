@@ -19,6 +19,9 @@ constexpr UINT WM_LOW_BATTERY = WM_APP + 3;
 constexpr UINT ID_TRAY = 1;
 constexpr UINT ID_AUTOSTART = 1001;
 constexpr UINT ID_EXIT = 1002;
+constexpr UINT ID_THRESHOLD_10 = 1010;
+constexpr UINT ID_THRESHOLD_20 = 1020;
+constexpr UINT ID_THRESHOLD_30 = 1030;
 constexpr wchar_t kClassName[] = L"PeriphChargeWindow";
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValue[] = L"PeriphCharge";
@@ -175,12 +178,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         const auto status = GetStatus();
         AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 2001, status.c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | ((g_threshold == 10) ? MF_CHECKED : 0), ID_THRESHOLD_10, L"Low battery alert: 10%");
+        AppendMenuW(menu, MF_STRING | ((g_threshold == 20) ? MF_CHECKED : 0), ID_THRESHOLD_20, L"Low battery alert: 20%");
+        AppendMenuW(menu, MF_STRING | ((g_threshold == 30) ? MF_CHECKED : 0), ID_THRESHOLD_30, L"Low battery alert: 30%");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (g_autostart ? MF_CHECKED : 0), ID_AUTOSTART, L"Launch at Windows sign-in");
         AppendMenuW(menu, MF_STRING, ID_EXIT, L"Exit PeriphCharge");
         POINT pt{}; GetCursorPos(&pt); SetForegroundWindow(hwnd);
         const UINT cmd = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, pt.x, pt.y, 0, hwnd, nullptr);
         DestroyMenu(menu);
         if (cmd == ID_AUTOSTART) SetAutostart(!g_autostart);
+        if (cmd == ID_THRESHOLD_10 || cmd == ID_THRESHOLD_20 || cmd == ID_THRESHOLD_30) {
+            g_threshold = cmd == ID_THRESHOLD_10 ? 10 : (cmd == ID_THRESHOLD_20 ? 20 : 30);
+            g_battery = pc::BatteryState(g_threshold, g_hysteresis);
+            SaveSettings();
+        }
         if (cmd == ID_EXIT) DestroyWindow(hwnd);
         return 0;
     }
