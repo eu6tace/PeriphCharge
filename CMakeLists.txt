@@ -1,34 +1,40 @@
 cmake_minimum_required(VERSION 3.24)
-project(PeriphCharge VERSION 0.1.0 LANGUAGES CXX)
-
-if(NOT WIN32)
-  message(FATAL_ERROR "PeriphCharge currently targets Windows only.")
-endif()
+project(PeriphCharge VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(hidapi CONFIG REQUIRED)
-
-add_executable(PeriphCharge WIN32
-  src/main.cpp
+add_library(PeriphChargeCore
   src/x6_driver.cpp
+  src/device_catalog.cpp
+  src/device_state.cpp
 )
-target_include_directories(PeriphCharge PRIVATE include)
-target_link_libraries(PeriphCharge PRIVATE hidapi::hidapi user32 shell32 advapi32)
-target_compile_definitions(PeriphCharge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_include_directories(PeriphChargeCore PUBLIC include)
 if(MSVC)
-  target_compile_options(PeriphCharge PRIVATE /W4 /permissive- /EHsc)
+  target_compile_options(PeriphChargeCore PRIVATE /W4 /permissive-)
 else()
-  target_compile_options(PeriphCharge PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(PeriphChargeCore PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 enable_testing()
-add_executable(PeriphChargeTests tests/x6_parser_tests.cpp src/x6_driver.cpp)
-target_include_directories(PeriphChargeTests PRIVATE include)
+add_executable(PeriphChargeTests tests/x6_parser_tests.cpp)
+target_link_libraries(PeriphChargeTests PRIVATE PeriphChargeCore)
 add_test(NAME x6_parser_tests COMMAND PeriphChargeTests)
+add_executable(PeriphChargeCatalogTests tests/device_catalog_tests.cpp)
+target_link_libraries(PeriphChargeCatalogTests PRIVATE PeriphChargeCore)
+add_test(NAME device_catalog_tests COMMAND PeriphChargeCatalogTests)
+add_executable(PeriphChargeStateTests tests/device_state_tests.cpp)
+target_link_libraries(PeriphChargeStateTests PRIVATE PeriphChargeCore)
+add_test(NAME device_state_tests COMMAND PeriphChargeStateTests)
 
-add_executable(DeviceRegistryTests tests/device_registry_tests.cpp)
-target_include_directories(DeviceRegistryTests PRIVATE include)
-add_test(NAME device_registry_tests COMMAND DeviceRegistryTests)
+if(WIN32)
+  find_package(hidapi CONFIG REQUIRED)
+  add_executable(PeriphCharge WIN32 src/main.cpp)
+  target_link_libraries(PeriphCharge PRIVATE PeriphChargeCore hidapi::hidapi user32 shell32 advapi32)
+  target_compile_definitions(PeriphCharge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+  if(MSVC)
+    target_compile_options(PeriphCharge PRIVATE /W4 /permissive- /EHsc)
+  endif()
+  install(TARGETS PeriphCharge RUNTIME DESTINATION .)
+endif()
