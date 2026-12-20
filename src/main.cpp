@@ -15,6 +15,7 @@
 namespace {
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_REFRESH = WM_APP + 2;
+constexpr UINT WM_LOW_BATTERY = WM_APP + 3;
 constexpr UINT ID_TRAY = 1;
 constexpr UINT ID_AUTOSTART = 1001;
 constexpr UINT ID_EXIT = 1002;
@@ -27,6 +28,7 @@ constexpr wchar_t kHysteresisValue[] = L"NotificationHysteresis";
 constexpr unsigned kStaleSeconds = 120;
 NOTIFYICONDATAW g_icon{};
 std::atomic_bool g_running{true};
+std::atomic_bool g_rescan{false};
 std::mutex g_mutex;
 std::wstring g_status = L"Searching for devices";
 bool g_autostart = false;
@@ -127,7 +129,7 @@ void Monitor(HWND hwnd) {
             unsigned char report[65]{};
             while (g_running.load()) {
                 const int n = hid_read_timeout(dev, report, sizeof(report), 1000);
-                if (n < 0) break;
+                if (n < 0 || g_rescan.exchange(false)) break;
                 if (n == 0) {
                     bool stale = false;
                     {
@@ -147,7 +149,7 @@ void Monitor(HWND hwnd) {
                         g_status = L"Attack Shark X6: " + std::to_wstring(reading->percent) + L"%";
                         notify = g_battery.update(reading->percent);
                     }
-                    if (notify) NotifyLowBattery(reading->percent);
+                    if (notify) PostMessageW(hwnd, WM_LOW_BATTERY, reading->percent, 0);
                     PostMessageW(hwnd, WM_REFRESH, 0, 0);
                 }
             }
@@ -166,7 +168,8 @@ void Monitor(HWND hwnd) {
 }
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_REFRESH) { UpdateTray(); return 0; }
-    if (msg == WM_DEVICECHANGE) { PostMessageW(hwnd, WM_REFRESH, 0, 0); return 0; }
+    if (msg == WM_LOW_BATTERY) { NotifyLowBattery(static_cast<std::uint8_t>(wParam)); return 0; }
+    if (msg == WM_DEVICECHANGE) { g_rescan.store(true); PostMessageW(hwnd, WM_REFRESH, 0, 0); return 0; }
     if (msg == WM_TRAY && (lParam == WM_RBUTTONUP || lParam == WM_LBUTTONUP)) {
         HMENU menu = CreatePopupMenu(); if (!menu) return 0;
         const auto status = GetStatus();
