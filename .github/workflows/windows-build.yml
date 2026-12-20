@@ -1,22 +1,43 @@
-name: Windows build
+name: Build, test and package
 on:
   push:
   pull_request:
   workflow_dispatch:
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows-static
     steps:
       - uses: actions/checkout@v4
       - uses: lukka/run-vcpkg@v11
         with:
           vcpkgDirectory: '${{ github.workspace }}/vcpkg'
           vcpkgJsonGlob: 'vcpkg.json'
-          vcpkgGitCommitId: '27c5bb0a5135fc82649f2634cf0488342fd3b058'
+          runVcpkgInstall: true
       - name: Configure
         shell: pwsh
-        run: cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+        run: cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DCMAKE_INSTALL_PREFIX=stage -DVCPKG_TARGET_TRIPLET=x64-windows-static
       - name: Build
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Stage portable application
+        run: cmake --install build --config Release
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path stage/PeriphCharge.exe -DestinationPath dist/PeriphCharge-portable-windows-x64.zip
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging/PeriphCharge.iss'
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriphCharge-windows-x64
+          path: |
+            dist/*.zip
+            dist/*.exe
