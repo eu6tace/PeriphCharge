@@ -28,6 +28,15 @@ add_executable(PeriphChargeStateTests tests/device_state_tests.cpp)
 target_link_libraries(PeriphChargeStateTests PRIVATE PeriphChargeCore)
 add_test(NAME device_state_tests COMMAND PeriphChargeStateTests)
 
+# Keep assert-based test checks active even when the CI configuration is Release.
+foreach(test_target PeriphChargeTests PeriphChargeCatalogTests PeriphChargeStateTests)
+  if(MSVC)
+    target_compile_options(${test_target} PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(${test_target} PRIVATE -UNDEBUG)
+  endif()
+endforeach()
+
 if(WIN32)
   find_package(hidapi CONFIG REQUIRED)
   add_executable(PeriphCharge WIN32 src/main.cpp)
