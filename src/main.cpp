@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <dbt.h>
+#include <hidsdi.h>
 #include <hidapi.h>
 #include "periphcharge/x6_driver.hpp"
 #include "periphcharge/device_catalog.hpp"
@@ -29,6 +30,8 @@ constexpr wchar_t kAppKey[] = L"Software\\PeriphCharge";
 constexpr wchar_t kLowValue[] = L"LowBatteryThreshold";
 constexpr wchar_t kHysteresisValue[] = L"NotificationHysteresis";
 constexpr unsigned kStaleSeconds = 120;
+constexpr auto kRescanInterval = std::chrono::seconds(60);
+HDEVNOTIFY g_hidNotification = nullptr;
 NOTIFYICONDATAW g_icon{};
 std::atomic_bool g_running{true};
 std::atomic_bool g_rescan{false};
@@ -106,7 +109,9 @@ void UpdateTray() {
 }
 void Monitor(HWND hwnd) {
     pc::AttackSharkX6Driver driver;
+    auto lastScan = std::chrono::steady_clock::time_point{};
     while (g_running.load()) {
+        lastScan = std::chrono::steady_clock::now();
         bool x6Found = false;
         std::wstring detections;
         auto* list = hid_enumerate(0, 0);
@@ -132,7 +137,7 @@ void Monitor(HWND hwnd) {
             unsigned char report[65]{};
             while (g_running.load()) {
                 const int n = hid_read_timeout(dev, report, sizeof(report), 1000);
-                if (n < 0 || g_rescan.exchange(false)) break;
+                if (n < 0 || g_rescan.exchange(false) || std::chrono::steady_clock::now() - lastScan >= kRescanInterval) break;
                 if (n == 0) {
                     bool stale = false;
                     {
@@ -190,7 +195,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (cmd == ID_AUTOSTART) SetAutostart(!g_autostart);
         if (cmd == ID_THRESHOLD_10 || cmd == ID_THRESHOLD_20 || cmd == ID_THRESHOLD_30) {
             g_threshold = cmd == ID_THRESHOLD_10 ? 10 : (cmd == ID_THRESHOLD_20 ? 20 : 30);
-            g_battery = pc::BatteryState(g_threshold, g_hysteresis);
+            {
+                std::lock_guard lock(g_mutex);
+                g_battery = pc::BatteryState(g_threshold, g_hysteresis);
+            }
             SaveSettings();
         }
         if (cmd == ID_EXIT) DestroyWindow(hwnd);
@@ -215,10 +223,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wcscpy_s(g_icon.szTip, L"PeriphCharge - starting");
     if (!Shell_NotifyIconW(NIM_ADD, &g_icon)) { DestroyWindow(hwnd); hid_exit(); return 4; }
     Shell_NotifyIconW(NIM_SETVERSION, &g_icon);
+    GUID hidGuid{};
+    HidD_GetHidGuid(&hidGuid);
+    DEV_BROADCAST_DEVICEINTERFACE_W filter{};
+    filter.dbcc_size = sizeof(filter);
+    filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+    filter.dbcc_classguid = hidGuid;
+    g_hidNotification = RegisterDeviceNotificationW(hwnd, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
     g_worker = std::thread(Monitor, hwnd);
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
     g_running.store(false);
+    if (g_hidNotification) UnregisterDeviceNotification(g_hidNotification);
     if (g_worker.joinable()) g_worker.join();
     hid_exit(); SaveSettings(); return 0;
 }
