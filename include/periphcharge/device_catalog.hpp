@@ -20,9 +20,9 @@ struct DeviceDescriptor {
     SupportKind support;
 };
 
-// This catalog identifies hardware only. It never authorizes HID output or
-// feature-report writes. PassiveBattery means a separate passive parser exists.
-inline constexpr std::array<DeviceDescriptor, 9> kKnownDevices{{
+// Identification only: this catalog never authorizes HID output or feature writes.
+// PassiveBattery means a distinct passive input parser is registered in the app.
+inline constexpr std::array<DeviceDescriptor, 8> kKnownDevices{{
     {0x1D57, 0xFA62, "Attack Shark X6", "2.4 GHz receiver", SupportKind::PassiveBattery},
     {0x1D57, 0xFA56, "Attack Shark X6", "wired", SupportKind::DetectionOnly},
     {0x0C45, 0x8009, "AJAZZ AK820 Pro", "reported wired revision", SupportKind::DetectionOnly},
@@ -30,8 +30,7 @@ inline constexpr std::array<DeviceDescriptor, 9> kKnownDevices{{
     {0x0C45, 0x880D, "AJAZZ AK820 Pro", "newer revision", SupportKind::DetectionOnly},
     {0x0C45, 0xFDFD, "AJAZZ AK820 Pro", "reported 2.4 GHz receiver", SupportKind::DetectionOnly},
     {0x046D, 0x0ADF, "Logitech G435", "receiver revision A", SupportKind::DetectionOnly},
-    {0x046D, 0x0ACB, "Logitech G435", "receiver revision B", SupportKind::DetectionOnly},
-    {0x046D, 0x0AE0, "Logitech G435", "unverified alternate ID", SupportKind::DetectionOnly}
+    {0x046D, 0x0ACB, "Logitech G435", "receiver revision B", SupportKind::DetectionOnly}
 }};
 
 constexpr const DeviceDescriptor* FindKnownDevice(std::uint16_t vid, std::uint16_t pid) noexcept {
