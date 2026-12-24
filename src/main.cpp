@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -29,10 +30,6 @@ std::atomic_bool g_running{true};
 std::mutex g_viewMutex;
 std::vector<std::wstring> g_deviceLines{L"Searching for HID devices..."};
 std::thread g_worker;
-
-std::wstring WidenAscii(const std::string& value) {
-    return std::wstring(value.begin(), value.end());
-}
 
 void PublishView(const std::vector<std::wstring>& lines, HWND hwnd) {
     {
@@ -109,9 +106,7 @@ void MonitorDevices(HWND hwnd) {
 
                 pc::DiscoveredDevice device;
                 device.path = item->path ? item->path : "";
-                device.name = item->product_string
-                    ? std::string(item->product_string, item->product_string +
-                        wcslen(item->product_string)) : "HID device";
+                device.name = "HID device";
                 device.vid = item->vendor_id;
                 device.pid = item->product_id;
                 device.interface_number = item->interface_number;
