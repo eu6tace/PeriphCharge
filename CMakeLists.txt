@@ -32,3 +32,7 @@ add_test(NAME x6_parser_tests COMMAND PeriphChargeTests)
 add_executable(DeviceRegistryTests tests/device_registry_tests.cpp)
 target_include_directories(DeviceRegistryTests PRIVATE include)
 add_test(NAME device_registry_tests COMMAND DeviceRegistryTests)
+
+add_executable(DeviceStateTests tests/device_state_tests.cpp)
+target_include_directories(DeviceStateTests PRIVATE include)
+add_test(NAME device_state_tests COMMAND DeviceStateTests)
