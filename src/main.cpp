@@ -1,9 +1,15 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <hidapi.h>
+
+#include "periphcharge/device_registry.hpp"
+#include "periphcharge/device_state.hpp"
 #include "periphcharge/x6_driver.hpp"
+
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -13,83 +19,174 @@ namespace {
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_STATUS = WM_APP + 2;
 constexpr UINT ID_TRAY = 1;
+constexpr UINT ID_EXIT = 1002;
 constexpr wchar_t kClassName[] = L"PeriphChargeWindow";
+constexpr auto kEnumerationInterval = std::chrono::seconds(5);
+constexpr auto kStaleAfterMs = std::uint64_t{120000};
+
 NOTIFYICONDATAW g_icon{};
 std::atomic_bool g_running{true};
-std::mutex g_statusMutex;
-std::wstring g_status = L"Searching for supported devices";
+std::mutex g_viewMutex;
+std::vector<std::wstring> g_deviceLines{L"Searching for HID devices..."};
 std::thread g_worker;
 
-void SetStatus(std::wstring status) {
-    std::lock_guard lock(g_statusMutex);
-    g_status = std::move(status);
+std::wstring WidenAscii(const std::string& value) {
+    return std::wstring(value.begin(), value.end());
 }
 
-std::wstring GetStatus() {
-    std::lock_guard lock(g_statusMutex);
-    return g_status;
+void PublishView(const std::vector<std::wstring>& lines, HWND hwnd) {
+    {
+        std::lock_guard lock(g_viewMutex);
+        g_deviceLines = lines;
+    }
+    PostMessageW(hwnd, WM_STATUS, 0, 0);
+}
+
+std::vector<std::wstring> GetView() {
+    std::lock_guard lock(g_viewMutex);
+    return g_deviceLines;
+}
+
+std::wstring BuildTooltip(const std::vector<std::wstring>& lines) {
+    if (lines.empty()) return L"PeriphCharge - no supported devices";
+    std::wstring result = L"PeriphCharge: ";
+    result += lines.front();
+    if (lines.size() > 1) result += L" (+" + std::to_wstring(lines.size() - 1) + L")";
+    return result;
 }
 
 void UpdateTray() {
-    const auto status = GetStatus();
+    const auto lines = GetView();
+    const auto tip = BuildTooltip(lines);
     g_icon.uFlags = NIF_TIP;
-    wcsncpy_s(g_icon.szTip, status.c_str(), _TRUNCATE);
+    wcsncpy_s(g_icon.szTip, tip.c_str(), _TRUNCATE);
     Shell_NotifyIconW(NIM_MODIFY, &g_icon);
 }
 
-void MonitorX6(HWND hwnd) {
-    pc::AttackSharkX6Driver driver;
+std::wstring DeviceLabel(const pc::DiscoveredDevice& device) {
+    if (const auto* known = pc::findKnownDevice(device.vid, device.pid)) {
+        return std::wstring(known->name.begin(), known->name.end());
+    }
+    return L"Unknown HID " + std::to_wstring(device.vid) + L":" + std::to_wstring(device.pid);
+}
+
+std::wstring FormatDevice(const pc::DeviceView& view) {
+    std::wstring line = DeviceLabel(view.device) + L" - ";
+    if (!view.connected) return line + L"Disconnected";
+    if (view.battery) {
+        line += std::to_wstring(view.battery->percent) + L"%";
+        if (view.reading_state == pc::ReadingState::Stale) line += L" (stale)";
+        return line;
+    }
+    if (view.device.vid == 0x1D57 && view.device.pid == 0xFA62)
+        return line + L"Waiting for passive battery report";
+    return line + L"Detected; battery protocol not enabled";
+}
+
+std::uint64_t MonotonicMs() {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+void MonitorDevices(HWND hwnd) {
+    pc::AttackSharkX6Driver x6Driver;
+    pc::DeviceStateStore states;
+    hid_device* x6Handle = nullptr;
+    std::string openPath;
+    auto nextEnumeration = std::chrono::steady_clock::time_point{};
+
     while (g_running.load()) {
-        bool found = false;
-        auto* list = hid_enumerate(0x1D57, 0x0000);
-        for (auto* item = list; item && g_running.load(); item = item->next) {
-            if (!driver.matches(item->vendor_id, item->product_id,
-                                item->interface_number, item->usage_page)) continue;
-            found = true;
-            SetStatus(L"Attack Shark X6: waiting for battery report");
-            PostMessageW(hwnd, WM_STATUS, 0, 0);
-            hid_device* dev = hid_open_path(item->path);
-            if (!dev) {
-                SetStatus(L"Attack Shark X6 detected; HID interface is busy");
-                PostMessageW(hwnd, WM_STATUS, 0, 0);
-                break;
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= nextEnumeration) {
+            std::vector<pc::DiscoveredDevice> discovered;
+            auto* list = hid_enumerate(0, 0);
+            for (auto* item = list; item && g_running.load(); item = item->next) {
+                // Only list the requested device families. Unknown PIDs from these
+                // vendors are shown as detection-only and are never opened.
+                if (item->vendor_id != 0x1D57 && item->vendor_id != 0x0C45 &&
+                    item->vendor_id != 0x046D) continue;
+
+                pc::DiscoveredDevice device;
+                device.path = item->path ? item->path : "";
+                device.name = item->product_string
+                    ? std::string(item->product_string, item->product_string +
+                        wcslen(item->product_string)) : "HID device";
+                device.vid = item->vendor_id;
+                device.pid = item->product_id;
+                device.interface_number = item->interface_number;
+                device.usage_page = item->usage_page;
+                discovered.push_back(std::move(device));
             }
-            unsigned char report[65]{};
-            while (g_running.load()) {
-                const int n = hid_read_timeout(dev, report, sizeof(report), 1000);
-                if (n < 0) break;
-                if (n == 0) continue;
-                const auto reading = driver.parse(std::span<const std::uint8_t>(report, static_cast<std::size_t>(n)));
-                if (reading) {
-                    SetStatus(L"Attack Shark X6: " + std::to_wstring(reading->percent) + L"%");
-                    PostMessageW(hwnd, WM_STATUS, 0, 0);
+
+            std::string desiredX6Path;
+            for (const auto& device : discovered) {
+                if (x6Driver.matches(device.vid, device.pid,
+                                     device.interface_number, device.usage_page)) {
+                    desiredX6Path = device.path;
+                    break;
                 }
             }
-            hid_close(dev);
-            break;
+
+            states.reconcile(discovered);
+            if (desiredX6Path != openPath) {
+                if (x6Handle) hid_close(x6Handle);
+                x6Handle = nullptr;
+                openPath.clear();
+                if (!desiredX6Path.empty()) {
+                    x6Handle = hid_open_path(desiredX6Path.c_str());
+                    if (x6Handle) openPath = desiredX6Path;
+                }
+            }
+            hid_free_enumeration(list);
+            nextEnumeration = now + kEnumerationInterval;
         }
-        hid_free_enumeration(list);
-        if (!found) SetStatus(L"No supported device connected");
-        PostMessageW(hwnd, WM_STATUS, 0, 0);
-        for (int i = 0; i < 10 && g_running.load(); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+        if (x6Handle) {
+            unsigned char report[65]{};
+            const int count = hid_read_timeout(x6Handle, report, sizeof(report), 1000);
+            if (count < 0) {
+                hid_close(x6Handle);
+                x6Handle = nullptr;
+                openPath.clear();
+                nextEnumeration = std::chrono::steady_clock::now();
+            } else if (count > 0) {
+                const auto reading = x6Driver.parse(
+                    std::span<const std::uint8_t>(report, static_cast<std::size_t>(count)));
+                if (reading) (void)states.update_reading(openPath, *reading, MonotonicMs());
+            }
+        } else {
+            for (int i = 0; i < 10 && g_running.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+
+        std::vector<std::wstring> lines;
+        for (const auto& view : states.snapshot(MonotonicMs(), kStaleAfterMs))
+            lines.push_back(FormatDevice(view));
+        if (lines.empty()) lines.push_back(L"No matching HID devices");
+        PublishView(lines, hwnd);
     }
+
+    if (x6Handle) hid_close(x6Handle);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_STATUS) { UpdateTray(); return 0; }
     if (msg == WM_TRAY && (lParam == WM_RBUTTONUP || lParam == WM_LBUTTONUP)) {
         HMENU menu = CreatePopupMenu();
-        const auto status = GetStatus();
-        AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, 1001, status.c_str());
+        const auto lines = GetView();
+        UINT command = 2000;
+        for (const auto& line : lines) {
+            AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, command++, line.c_str());
+        }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, 1002, L"Exit");
+        AppendMenuW(menu, MF_STRING, ID_EXIT, L"Exit");
         POINT pt{}; GetCursorPos(&pt); SetForegroundWindow(hwnd);
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
         DestroyMenu(menu);
         return 0;
     }
-    if (msg == WM_COMMAND && LOWORD(wParam) == 1002) { DestroyWindow(hwnd); return 0; }
+    if (msg == WM_COMMAND && LOWORD(wParam) == ID_EXIT) { DestroyWindow(hwnd); return 0; }
     if (msg == WM_DESTROY) {
         g_running.store(false);
         Shell_NotifyIconW(NIM_DELETE, &g_icon);
@@ -102,19 +199,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (hid_init() != 0) return 1;
-    WNDCLASSW wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = instance; wc.lpszClassName = kClassName;
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = kClassName;
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, kClassName, L"PeriphCharge", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+    HWND hwnd = CreateWindowExW(0, kClassName, L"PeriphCharge", 0,
+        0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     if (!hwnd) { hid_exit(); return 2; }
 
-    g_icon.cbSize = sizeof(g_icon); g_icon.hWnd = hwnd; g_icon.uID = ID_TRAY;
-    g_icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP; g_icon.uCallbackMessage = WM_TRAY;
+    g_icon.cbSize = sizeof(g_icon);
+    g_icon.hWnd = hwnd;
+    g_icon.uID = ID_TRAY;
+    g_icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    g_icon.uCallbackMessage = WM_TRAY;
     g_icon.hIcon = LoadIconW(nullptr, IDI_INFORMATION);
     wcscpy_s(g_icon.szTip, L"PeriphCharge - starting");
     Shell_NotifyIconW(NIM_ADD, &g_icon);
 
-    g_worker = std::thread(MonitorX6, hwnd);
-    MSG msg{}; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    g_worker = std::thread(MonitorDevices, hwnd);
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
     g_running.store(false);
     if (g_worker.joinable()) g_worker.join();
     hid_exit();
