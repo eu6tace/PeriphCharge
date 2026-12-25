@@ -1,4 +1,6 @@
 #include <windows.h>
+#include <dbt.h>
+#include <hidsdi.h>
 #include <shellapi.h>
 #include <hidapi.h>
 
@@ -21,6 +23,7 @@ constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_STATUS = WM_APP + 2;
 constexpr UINT ID_TRAY = 1;
 constexpr UINT ID_EXIT = 1002;
+constexpr auto kFullEnumerationInterval = std::chrono::seconds(60);
 constexpr wchar_t kClassName[] = L"PeriphChargeWindow";
 constexpr auto kEnumerationInterval = std::chrono::seconds(5);
 constexpr auto kStaleAfterMs = std::uint64_t{120000};
@@ -30,6 +33,8 @@ std::atomic_bool g_running{true};
 std::mutex g_viewMutex;
 std::vector<std::wstring> g_deviceLines{L"Searching for HID devices..."};
 std::thread g_worker;
+std::atomic_bool g_rescanRequested{true};
+HDEVNOTIFY g_hidNotification = nullptr;
 
 void PublishView(const std::vector<std::wstring>& lines, HWND hwnd) {
     {
@@ -95,7 +100,7 @@ void MonitorDevices(HWND hwnd) {
 
     while (g_running.load()) {
         const auto now = std::chrono::steady_clock::now();
-        if (now >= nextEnumeration) {
+        if (now >= nextEnumeration || g_rescanRequested.exchange(false)) {
             std::vector<pc::DiscoveredDevice> discovered;
             auto* list = hid_enumerate(0, 0);
             for (auto* item = list; item && g_running.load(); item = item->next) {
@@ -134,7 +139,7 @@ void MonitorDevices(HWND hwnd) {
                 }
             }
             hid_free_enumeration(list);
-            nextEnumeration = now + kEnumerationInterval;
+            nextEnumeration = now + kFullEnumerationInterval;
         }
 
         if (x6Handle) {
@@ -166,6 +171,11 @@ void MonitorDevices(HWND hwnd) {
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_DEVICECHANGE &&
+        (wParam == DBT_DEVICEARRIVAL || wParam == DBT_DEVICEREMOVECOMPLETE)) {
+        g_rescanRequested.store(true);
+        return 0;
+    }
     if (msg == WM_STATUS) { UpdateTray(); return 0; }
     if (msg == WM_TRAY && (lParam == WM_RBUTTONUP || lParam == WM_LBUTTONUP)) {
         HMENU menu = CreatePopupMenu();
@@ -184,6 +194,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_COMMAND && LOWORD(wParam) == ID_EXIT) { DestroyWindow(hwnd); return 0; }
     if (msg == WM_DESTROY) {
         g_running.store(false);
+        if (g_hidNotification) {
+            UnregisterDeviceNotification(g_hidNotification);
+            g_hidNotification = nullptr;
+        }
         Shell_NotifyIconW(NIM_DELETE, &g_icon);
         PostQuitMessage(0);
         return 0;
@@ -202,6 +216,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     HWND hwnd = CreateWindowExW(0, kClassName, L"PeriphCharge", 0,
         0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     if (!hwnd) { hid_exit(); return 2; }
+
+    DEV_BROADCAST_DEVICEINTERFACE_W filter{};
+    filter.dbcc_size = sizeof(filter);
+    filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+    filter.dbcc_classguid = GUID_DEVINTERFACE_HID;
+    g_hidNotification = RegisterDeviceNotificationW(hwnd, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
 
     g_icon.cbSize = sizeof(g_icon);
     g_icon.hWnd = hwnd;
