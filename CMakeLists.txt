@@ -36,3 +36,7 @@ add_test(NAME device_registry_tests COMMAND DeviceRegistryTests)
 add_executable(DeviceStateTests tests/device_state_tests.cpp)
 target_include_directories(DeviceStateTests PRIVATE include)
 add_test(NAME device_state_tests COMMAND DeviceStateTests)
+
+add_executable(LowBatteryTests tests/low_battery_tests.cpp)
+target_include_directories(LowBatteryTests PRIVATE include)
+add_test(NAME low_battery_tests COMMAND LowBatteryTests)
