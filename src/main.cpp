@@ -24,12 +24,20 @@ constexpr UINT WM_STATUS = WM_APP + 2;
 constexpr UINT WM_LOW_BATTERY = WM_APP + 3;
 constexpr UINT ID_TRAY = 1;
 constexpr UINT ID_EXIT = 1002;
+constexpr UINT ID_THRESHOLD_10 = 1003;
+constexpr UINT ID_THRESHOLD_20 = 1004;
+constexpr UINT ID_THRESHOLD_30 = 1005;
+constexpr UINT ID_AUTOSTART = 1006;
 constexpr auto kFullEnumerationInterval = std::chrono::seconds(60);
 constexpr wchar_t kClassName[] = L"PeriphChargeWindow";
 constexpr auto kStaleAfterMs = std::uint64_t{120000};
 
 NOTIFYICONDATAW g_icon{};
 std::atomic_bool g_running{true};
+std::atomic_uint8_t g_lowBatteryThreshold{20};
+constexpr wchar_t kSettingsKey[] = L"Software\\PeriphCharge";
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunValue[] = L"PeriphCharge";
 std::mutex g_viewMutex;
 std::vector<std::wstring> g_deviceLines{L"Searching for HID devices..."};
 std::thread g_worker;
@@ -83,6 +91,61 @@ std::wstring FormatDevice(const pc::DeviceView& view) {
     if (view.device.vid == 0x1D57 && view.device.pid == 0xFA62)
         return line + L"Waiting for passive battery report";
     return line + L"Detected; battery protocol not enabled";
+}
+
+DWORD ReadSettingDword(const wchar_t* name, DWORD fallback) {
+    HKEY key{};
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return fallback;
+    DWORD value = fallback, type = 0, bytes = sizeof(value);
+    const auto status = RegQueryValueExW(key, name, nullptr, &type,
+        reinterpret_cast<BYTE*>(&value), &bytes);
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS && type == REG_DWORD && bytes == sizeof(value) ? value : fallback;
+}
+
+bool WriteSettingDword(const wchar_t* name, DWORD value) {
+    HKEY key{};
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+        return false;
+    const auto status = RegSetValueExW(key, name, 0, REG_DWORD,
+        reinterpret_cast<const BYTE*>(&value), sizeof(value));
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+bool IsAutostartEnabled() {
+    HKEY key{};
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return false;
+    const auto status = RegQueryValueExW(key, kRunValue, nullptr, nullptr, nullptr, nullptr);
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
+}
+
+bool SetAutostart(bool enabled) {
+    HKEY key{};
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0,
+                        KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+        return false;
+    LONG status = ERROR_SUCCESS;
+    if (enabled) {
+        std::vector<wchar_t> path(32768);
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0 || length >= path.size()) status = ERROR_INSUFFICIENT_BUFFER;
+        else {
+            std::wstring command = L"\\\"" + std::wstring(path.data(), length) + L"\\\"";
+            status = RegSetValueExW(key, kRunValue, 0, REG_SZ,
+                reinterpret_cast<const BYTE*>(command.c_str()),
+                static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+        }
+    } else {
+        status = RegDeleteValueW(key, kRunValue);
+        if (status == ERROR_FILE_NOT_FOUND) status = ERROR_SUCCESS;
+    }
+    RegCloseKey(key);
+    return status == ERROR_SUCCESS;
 }
 
 std::uint64_t MonotonicMs() {
@@ -156,7 +219,7 @@ void MonitorDevices(HWND hwnd) {
                     std::span<const std::uint8_t>(report, static_cast<std::size_t>(count)));
                 if (reading) {
                     (void)states.update_reading(openPath, *reading, MonotonicMs());
-                    if (lowBattery.observe(openPath, reading->percent))
+                    if (lowBattery.observe(openPath, reading->percent, g_lowBatteryThreshold.load()))
                         PostMessageW(hwnd, WM_LOW_BATTERY, reading->percent, 0);
                 }
             }
@@ -208,7 +271,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         DestroyMenu(menu);
         return 0;
     }
-    if (msg == WM_COMMAND && LOWORD(wParam) == ID_EXIT) { DestroyWindow(hwnd); return 0; }
+    if (msg == WM_COMMAND) {\n        const UINT command = LOWORD(wParam);\n        if (command == ID_EXIT) { DestroyWindow(hwnd); return 0; }\n        if (command == ID_AUTOSTART) { (void)SetAutostart(!IsAutostartEnabled()); return 0; }\n        DWORD threshold = 0;\n        if (command == ID_THRESHOLD_10) threshold = 10;\n        else if (command == ID_THRESHOLD_20) threshold = 20;\n        else if (command == ID_THRESHOLD_30) threshold = 30;\n        if (threshold != 0 && WriteSettingDword(L"LowBatteryThreshold", threshold)) {\n            g_lowBatteryThreshold.store(static_cast<std::uint8_t>(threshold));\n        }\n        return 0;\n    }
     if (msg == WM_DESTROY) {
         g_running.store(false);
         if (g_hidNotification) {
