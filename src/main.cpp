@@ -119,7 +119,8 @@ bool IsAutostartEnabled() {
     HKEY key{};
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
         return false;
-    const auto status = RegQueryValueExW(key, kRunValue, nullptr, nullptr, nullptr, nullptr);
+    DWORD bytes = 0;
+    const auto status = RegQueryValueExW(key, kRunValue, nullptr, nullptr, nullptr, &bytes);
     RegCloseKey(key);
     return status == ERROR_SUCCESS;
 }
@@ -135,7 +136,7 @@ bool SetAutostart(bool enabled) {
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
         if (length == 0 || length >= path.size()) status = ERROR_INSUFFICIENT_BUFFER;
         else {
-            std::wstring command = L"\\\"" + std::wstring(path.data(), length) + L"\\\"";
+            std::wstring command = L"\"" + std::wstring(path.data(), length) + L"\"";
             status = RegSetValueExW(key, kRunValue, 0, REG_SZ,
                 reinterpret_cast<const BYTE*>(command.c_str()),
                 static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
