@@ -265,13 +265,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             AppendMenuW(menu, MF_STRING | MF_DISABLED | MF_GRAYED, command++, line.c_str());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        const auto threshold = g_lowBatteryThreshold.load();
+        AppendMenuW(menu, MF_STRING | (threshold == 10 ? MF_CHECKED : 0), ID_THRESHOLD_10, L"Low battery alert: 10%");
+        AppendMenuW(menu, MF_STRING | (threshold == 20 ? MF_CHECKED : 0), ID_THRESHOLD_20, L"Low battery alert: 20%");
+        AppendMenuW(menu, MF_STRING | (threshold == 30 ? MF_CHECKED : 0), ID_THRESHOLD_30, L"Low battery alert: 30%");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | (IsAutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART, L"Start with Windows");
         AppendMenuW(menu, MF_STRING, ID_EXIT, L"Exit");
         POINT pt{}; GetCursorPos(&pt); SetForegroundWindow(hwnd);
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
         DestroyMenu(menu);
         return 0;
     }
-    if (msg == WM_COMMAND) {\n        const UINT command = LOWORD(wParam);\n        if (command == ID_EXIT) { DestroyWindow(hwnd); return 0; }\n        if (command == ID_AUTOSTART) { (void)SetAutostart(!IsAutostartEnabled()); return 0; }\n        DWORD threshold = 0;\n        if (command == ID_THRESHOLD_10) threshold = 10;\n        else if (command == ID_THRESHOLD_20) threshold = 20;\n        else if (command == ID_THRESHOLD_30) threshold = 30;\n        if (threshold != 0 && WriteSettingDword(L"LowBatteryThreshold", threshold)) {\n            g_lowBatteryThreshold.store(static_cast<std::uint8_t>(threshold));\n        }\n        return 0;\n    }
+    if (msg == WM_COMMAND) {
+        const UINT command = LOWORD(wParam);\n        if (command == ID_EXIT) { DestroyWindow(hwnd); return 0; }\n        if (command == ID_AUTOSTART) { (void)SetAutostart(!IsAutostartEnabled()); return 0; }\n        DWORD threshold = 0;\n        if (command == ID_THRESHOLD_10) threshold = 10;\n        else if (command == ID_THRESHOLD_20) threshold = 20;\n        else if (command == ID_THRESHOLD_30) threshold = 30;\n        if (threshold != 0 && WriteSettingDword(L"LowBatteryThreshold", threshold)) {\n            g_lowBatteryThreshold.store(static_cast<std::uint8_t>(threshold));\n        }\n        return 0;\n    }
     if (msg == WM_DESTROY) {
         g_running.store(false);
         if (g_hidNotification) {
@@ -287,6 +294,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    const DWORD savedThreshold = ReadSettingDword(L"LowBatteryThreshold", 20);
+    g_lowBatteryThreshold.store(savedThreshold == 10 || savedThreshold == 20 || savedThreshold == 30
+        ? static_cast<std::uint8_t>(savedThreshold) : 20);
     if (hid_init() != 0) return 1;
     WNDCLASSW wc{};
     wc.lpfnWndProc = WndProc;
