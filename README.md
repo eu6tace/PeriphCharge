@@ -2,30 +2,39 @@
 
 A lightweight Windows tray application for monitoring wireless peripheral battery levels.
 
-## Status
+## Project status
 
-Early scaffold. The Attack Shark X6 passive packet parser has unit tests; Windows build and physical-device validation are not yet confirmed.
+The repository is an early scaffold, not yet a release-ready application. The X6 parser has unit tests, but real-device validation is pending. Windows CI results must be checked against the exact commit being evaluated.
 
 ## Safety model
 
-- Passive drivers may only consume incoming HID reports.
-- No HID writes, feature-report writes, or mode switching in the passive API.
-- Unknown hardware revisions are detection-only until their protocol is verified.
-- Settings and telemetry remain local; no cloud service is required.
+- Passive drivers consume incoming HID input reports only.
+- The passive API has no HID output or feature-report write operation.
+- Active-query drivers, if ever added, must be separate, explicitly opt-in modules.
+- Unknown hardware revisions are detection-only. Enumeration does not authorize protocol probing.
+- Settings and telemetry remain local.
 
-## Initial support matrix
+## Hardware identification catalog
 
-| Device | USB ID | Status |
+The catalog identifies these USB IDs but does not imply battery support:
+
+| Device | USB ID | Current status |
 |---|---|---|
-| Attack Shark X6 receiver | `1D57:FA62`, interface 2, usage page `0x000A` | Experimental passive parser; hardware validation pending |
-| Attack Shark wired | `1D57:FA56` | Detection-only |
-| AJAZZ AK820 Pro | Multiple reported IDs | Detection-only pending protocol/revision verification |
-| Logitech G435 | `046D:0ADF`, `046D:0ACB` | Detection-only pending safe protocol verification |
+| Attack Shark X6 2.4 GHz receiver | `1D57:FA62`, interface 2, usage page `0x000A` | Experimental passive parser; hardware validation pending |
+| Attack Shark X6 wired | `1D57:FA56` | Detection-only |
+| AJAZZ AK820 Pro | `0C45:8009` | Detection-only |
+| AJAZZ AK820 Pro | `0C45:800A` | Detection-only; revision/collection differences matter |
+| AJAZZ AK820 Pro | `0C45:880D` | Detection-only |
+| AJAZZ AK820 Pro receiver | `0C45:FDFD` | Detection-only |
+| Logitech G435 receiver | `046D:0ADF` | Detection-only |
+| Logitech G435 receiver | `046D:0ACB` | Detection-only |
+
+No IDs above are treated as interchangeable. Catalog entries are identification metadata, not claims that battery telemetry is implemented.
 
 ## Build
 
-Windows 10/11, C++20, CMake, and vcpkg are intended. See `CMakeLists.txt` and `vcpkg.json`. CI is a preliminary workflow, not evidence of a successful Windows build yet.
+Windows 10/11, C++20, CMake, and vcpkg are intended. Run the Windows Actions workflow for the exact commit before claiming a successful build. Physical-device validation is a separate requirement.
 
-## License
+## Licensing
 
-Project code: MIT. Third-party components and protocol references are documented in `THIRD_PARTY_NOTICES.md`.
+Project code: MIT. Third-party sources and license decisions are recorded in `THIRD_PARTY_NOTICES.md`. BatteryHub GPL-3.0 code has not been copied into this project.
