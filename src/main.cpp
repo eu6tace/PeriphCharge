@@ -5,6 +5,7 @@
 
 #include "periphcharge/device_registry.hpp"
 #include "periphcharge/device_state.hpp"
+#include "periphcharge/low_battery.hpp"
 #include "periphcharge/x6_driver.hpp"
 
 #include <algorithm>
@@ -20,11 +21,11 @@
 namespace {
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_STATUS = WM_APP + 2;
+constexpr UINT WM_LOW_BATTERY = WM_APP + 3;
 constexpr UINT ID_TRAY = 1;
 constexpr UINT ID_EXIT = 1002;
 constexpr auto kFullEnumerationInterval = std::chrono::seconds(60);
 constexpr wchar_t kClassName[] = L"PeriphChargeWindow";
-constexpr auto kEnumerationInterval = std::chrono::seconds(5);
 constexpr auto kStaleAfterMs = std::uint64_t{120000};
 
 NOTIFYICONDATAW g_icon{};
@@ -93,6 +94,7 @@ std::uint64_t MonotonicMs() {
 void MonitorDevices(HWND hwnd) {
     pc::AttackSharkX6Driver x6Driver;
     pc::DeviceStateStore states;
+    pc::LowBatteryPolicy lowBattery;
     hid_device* x6Handle = nullptr;
     std::string openPath;
     auto nextEnumeration = std::chrono::steady_clock::time_point{};
@@ -152,7 +154,11 @@ void MonitorDevices(HWND hwnd) {
             } else if (count > 0) {
                 const auto reading = x6Driver.parse(
                     std::span<const std::uint8_t>(report, static_cast<std::size_t>(count)));
-                if (reading) (void)states.update_reading(openPath, *reading, MonotonicMs());
+                if (reading) {
+                    (void)states.update_reading(openPath, *reading, MonotonicMs());
+                    if (lowBattery.observe(openPath, reading->percent))
+                        PostMessageW(hwnd, WM_LOW_BATTERY, reading->percent, 0);
+                }
             }
         } else {
             for (int i = 0; i < 10 && g_running.load(); ++i)
@@ -176,6 +182,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     if (msg == WM_STATUS) { UpdateTray(); return 0; }
+    if (msg == WM_LOW_BATTERY) {
+        NOTIFYICONDATAW notification{};
+        notification.cbSize = sizeof(notification);
+        notification.hWnd = hwnd;
+        notification.uID = ID_TRAY;
+        notification.uFlags = NIF_INFO;
+        notification.dwInfoFlags = NIIF_WARNING;
+        wcscpy_s(notification.szInfoTitle, L"PeriphCharge - low battery");
+        swprintf_s(notification.szInfo, L"Attack Shark X6 battery is at %u%%", static_cast<unsigned>(wParam));
+        Shell_NotifyIconW(NIM_MODIFY, &notification);
+        return 0;
+    }
     if (msg == WM_TRAY && (lParam == WM_RBUTTONUP || lParam == WM_LBUTTONUP)) {
         HMENU menu = CreatePopupMenu();
         const auto lines = GetView();
