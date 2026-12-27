@@ -41,3 +41,16 @@ add_test(NAME device_state_tests COMMAND DeviceStateTests)
 add_executable(LowBatteryTests tests/low_battery_tests.cpp)
 target_include_directories(LowBatteryTests PRIVATE include)
 add_test(NAME low_battery_tests COMMAND LowBatteryTests)
+
+
+add_executable(Win32ReadOnlyHidTests tests/win32_readonly_hid_tests.cpp src/win32_readonly_hid.cpp)
+target_include_directories(Win32ReadOnlyHidTests PRIVATE include)
+add_test(NAME win32_readonly_hid_tests COMMAND Win32ReadOnlyHidTests)
+
+foreach(test_target PeriphChargeTests DeviceRegistryTests DeviceStateTests LowBatteryTests Win32ReadOnlyHidTests)
+  if(MSVC)
+    target_compile_options(${test_target} PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(${test_target} PRIVATE -UNDEBUG)
+  endif()
+endforeach()
