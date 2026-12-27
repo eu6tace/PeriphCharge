@@ -4,7 +4,7 @@ A lightweight Windows tray application for monitoring wireless peripheral batter
 
 ## Project status
 
-The repository is an early scaffold, not yet a release-ready application. The X6 parser has unit tests, but real-device validation is pending. Windows CI results must be checked against the exact commit being evaluated.
+The repository is an early scaffold, not yet a release-ready application. The X6 parser and read-only transport have automated tests; physical Attack Shark X6 validation is deferred until a Windows host and receiver are available. Device discovery tracks arrival, removal, reconnection, and changed HID paths; these state transitions are covered by deterministic tests. Windows CI results must be checked against the exact commit being evaluated.
 
 ## Safety model
 
