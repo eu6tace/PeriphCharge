@@ -14,14 +14,26 @@ int main() {
     const auto* x6 = findKnownDevice(0x1D57, 0xFA62);
     CHECK(x6 && x6->state == SupportState::Experimental);
     CHECK(x6->interface_number == 2 && x6->usage_page == 0x000A);
+    CHECK(!isDetectionOnly(0x1D57, 0xFA62));
+
     const auto* wired = findKnownDevice(0x1D57, 0xFA56);
     CHECK(wired && wired->state == SupportState::DetectOnly);
-    CHECK(wired->interface_number == -1);
+    CHECK(isDetectionOnly(0x1D57, 0xFA56));
+
     CHECK(findKnownDevice(0x0C45, 0x8009));
     CHECK(findKnownDevice(0x0C45, 0x800A));
     CHECK(findKnownDevice(0x0C45, 0x880D));
     CHECK(findKnownDevice(0x0C45, 0xFDFD));
     CHECK(findKnownDevice(0x046D, 0x0ADF));
     CHECK(findKnownDevice(0x046D, 0x0ACB));
-    CHECK(findKnownDevice(0xFFFF, 0xFFFF) == nullptr);
+    CHECK(isDetectionOnly(0x0C45, 0x8009));
+    CHECK(isDetectionOnly(0x046D, 0x0ACB));
+
+    // Unknown PIDs from monitored vendors are visible but remain detection-only.
+    CHECK(isMonitoredVendor(0x1D57));
+    CHECK(isMonitoredVendor(0x0C45));
+    CHECK(isMonitoredVendor(0x046D));
+    CHECK(!isMonitoredVendor(0xFFFF));
+    CHECK(findKnownDevice(0x1D57, 0xFFFF) == nullptr);
+    CHECK(isDetectionOnly(0x1D57, 0xFFFF));
 }
