@@ -34,9 +34,9 @@ int main() {
     CHECK(!store.update_reading("hid#missing", BatteryReading{50, false}, 2000));
     CHECK(!store.update_reading("hid#x6", BatteryReading{101, false}, 2000));
 
-    views = store.snapshot(122100);
+    views = store.snapshot(122000);
     CHECK(views[0].reading_state == ReadingState::Fresh); // exactly 120 seconds
-    views = store.snapshot(122101);
+    views = store.snapshot(122001);
     CHECK(views[0].reading_state == ReadingState::Stale);
     CHECK(views[0].battery && views[0].battery->percent == 87);
 
