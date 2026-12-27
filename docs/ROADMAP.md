@@ -26,27 +26,27 @@
 
 ## Текущий журнал
 
-### Этап 0 — В работе
+### Этап 0 — DONE
 - [x] CMake C++20 scaffold и vcpkg manifest присутствуют.
 - [x] GitHub Actions Windows workflow запускается.
 - [x] Исправлена ошибка буквального backslash-n в src/main.cpp (MSVC C2017/C2065/C2143).
 - [x] Windows Configure / Build / Test прошли на commit ad376100e35162a731e347b61db4db4ba6b08e74, GitHub Actions #98.
-- [ ] Повторная проверка текущего doc-ledger commit выполняется в Actions #99.
+- [x] Повторная проверка актуального roadmap commit прошла в Actions #101 (Configure / Build / Test PASS).
 
-### Этап 1 — В работе
+### Этап 1 — IN PROGRESS
 - [x] Парсер X6 проверяет префикс 03 55 40 01 и диапазон процента 0–100.
 - [x] Совпадение только по VID/PID/interface/usage page X6.
 - [x] 1D57:FA56 остаётся detect-only.
-- [ ] Подключить отдельный Win32 transport с CreateFileW и GENERIC_READ; не использовать hid_open_path для passive read.
+- [x] Отдельный Win32 transport подключён к X6 passive path: CreateFileW с GENERIC_READ only; hid_open_path для passive read не используется.
 - [x] Windows compilation и Win32ReadOnlyHidTests прошли в Actions #98.
-- [ ] Подтвердить runtime timeout/cancel/disconnect на Windows и физическом X6; аппаратная проверка недоступна в текущей среде.
+- [ ] Расширенные runtime тесты timeout/cancel/disconnect/reopen добавлены; результат Windows CI ожидается. Физическая проверка X6 BLOCKED: нет доступа к целевому устройству.
 
 ### Этап 2 — Частично реализован, не закрыт
 - [x] HID enumeration для нужных vendor families.
 - [x] arrival/removal notifications.
 - [x] 60s fallback enumeration.
 - [x] device state и stale reading model.
-- [ ] Интеграционные тесты на disconnect/reconnect и смену HID path.
+- [ ] Интеграционные тесты жизненного цикла HID устройства и смены реального HID path (отдельно от named-pipe transport tests).
 
 ### Этап 3 — Частично реализован, не закрыт
 - [x] Win32 tray icon и компактное меню.
@@ -101,3 +101,23 @@ CI: https://github.com/eu6tace/PeriphCharge/actions/runs/52094868404
 
 
 Последнее подтверждение CI: Actions #98 PASS (Configure, Build, Test) на source commit ad376100e35162a731e347b61db4db4ba6b08e74. Ledger-only commit 7bf3e6408145a9997fbcd1204078c989558964b0 имеет отдельный запуск #99; он выполняется. Это не подменяет физическую проверку X6.
+
+
+## Обновление 2026-12-27 — аудит и тестирование transport (рабочий блок)
+
+### Этап 0 — DONE
+- [x] CI #98: Configure / Build / Test PASS.
+- [x] CI #101: Configure / Build / Test PASS на актуальном commit с документационным обновлением.
+- Подтверждение: https://github.com/eu6tace/PeriphCharge/actions/runs/52095041170
+
+### Этап 1 — IN PROGRESS
+- [x] Проверен текущий код: X6 открывается через ReadOnlyHidInput; пассивный путь не вызывает hid_open_path/hid_read_timeout/hid_close.
+- [x] Найдена недостающая классификация Windows pipe disconnect errors; ERROR_BROKEN_PIPE, ERROR_NO_DATA и ERROR_PIPE_NOT_CONNECTED теперь считаются отключением.
+- [x] Добавлены интеграционные Windows tests на получение данных, timeout/cancel, disconnect и повторное открытие transport.
+- [ ] Новый Windows CI для этих интеграционных тестов — ожидается.
+- [ ] Реальное HID disconnect/reconnect и проверка физического Attack Shark X6 — BLOCKED отсутствием доступа к Windows-машине с устройством.
+
+Текущая рабочая ветка: work/phase-01-readonly-hid.
+Текущий PR: #3.
+Последний implementation commit до фиксации этого журнала: c49ee17af6573c504be66b8e45004b81159f0270.
+Следующий шаг после успешного CI: закрыть оставшиеся runtime/device lifecycle проверки этапа 1, не переходя к этапу 2 раньше критериев приёмки.
