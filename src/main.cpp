@@ -279,7 +279,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     if (msg == WM_COMMAND) {
-        const UINT command = LOWORD(wParam);\n        if (command == ID_EXIT) { DestroyWindow(hwnd); return 0; }\n        if (command == ID_AUTOSTART) { (void)SetAutostart(!IsAutostartEnabled()); return 0; }\n        DWORD threshold = 0;\n        if (command == ID_THRESHOLD_10) threshold = 10;\n        else if (command == ID_THRESHOLD_20) threshold = 20;\n        else if (command == ID_THRESHOLD_30) threshold = 30;\n        if (threshold != 0 && WriteSettingDword(L"LowBatteryThreshold", threshold)) {\n            g_lowBatteryThreshold.store(static_cast<std::uint8_t>(threshold));\n        }\n        return 0;\n    }
+        const UINT command = LOWORD(wParam);
+        if (command == ID_EXIT) { DestroyWindow(hwnd); return 0; }
+        if (command == ID_AUTOSTART) { (void)SetAutostart(!IsAutostartEnabled()); return 0; }
+        DWORD threshold = 0;
+        if (command == ID_THRESHOLD_10) threshold = 10;
+        else if (command == ID_THRESHOLD_20) threshold = 20;
+        else if (command == ID_THRESHOLD_30) threshold = 30;
+        if (threshold != 0 && WriteSettingDword(L"LowBatteryThreshold", threshold)) {
+            g_lowBatteryThreshold.store(static_cast<std::uint8_t>(threshold));
+        }
+        return 0;\n    }
     if (msg == WM_DESTROY) {
         g_running.store(false);
         if (g_hidNotification) {
