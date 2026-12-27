@@ -6,9 +6,11 @@
 #include "periphcharge/device_registry.hpp"
 #include "periphcharge/device_state.hpp"
 #include "periphcharge/low_battery.hpp"
+#include "periphcharge/win32_readonly_hid.hpp"
 #include "periphcharge/x6_driver.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -159,7 +161,7 @@ void MonitorDevices(HWND hwnd) {
     pc::AttackSharkX6Driver x6Driver;
     pc::DeviceStateStore states;
     pc::LowBatteryPolicy lowBattery;
-    hid_device* x6Handle = nullptr;
+    pc::ReadOnlyHidInput x6Handle;
     std::string openPath;
     auto nextEnumeration = std::chrono::steady_clock::time_point{};
 
@@ -195,12 +197,10 @@ void MonitorDevices(HWND hwnd) {
 
             states.reconcile(discovered);
             if (desiredX6Path != openPath) {
-                if (x6Handle) hid_close(x6Handle);
-                x6Handle = nullptr;
+                x6Handle.close();
                 openPath.clear();
                 if (!desiredX6Path.empty()) {
-                    x6Handle = hid_open_path(desiredX6Path.c_str());
-                    if (x6Handle) openPath = desiredX6Path;
+                    if (x6Handle.openUtf8Path(desiredX6Path)) openPath = desiredX6Path;
                 }
             }
             hid_free_enumeration(list);
@@ -208,16 +208,16 @@ void MonitorDevices(HWND hwnd) {
         }
 
         if (x6Handle) {
-            unsigned char report[65]{};
-            const int count = hid_read_timeout(x6Handle, report, sizeof(report), 1000);
-            if (count < 0) {
-                hid_close(x6Handle);
-                x6Handle = nullptr;
+            std::array<std::uint8_t, 65> report{};
+            std::size_t count = 0;
+            const auto result = x6Handle.read(report, 1000, count);
+            if (result == pc::HidReadResult::Disconnected || result == pc::HidReadResult::Error) {
+                x6Handle.close();
                 openPath.clear();
                 nextEnumeration = std::chrono::steady_clock::now();
-            } else if (count > 0) {
+            } else if (result == pc::HidReadResult::Data && count > 0) {
                 const auto reading = x6Driver.parse(
-                    std::span<const std::uint8_t>(report, static_cast<std::size_t>(count)));
+                    std::span<const std::uint8_t>(report.data(), count));
                 if (reading) {
                     (void)states.update_reading(openPath, *reading, MonotonicMs());
                     if (lowBattery.observe(openPath, reading->percent, g_lowBatteryThreshold.load()))
@@ -236,7 +236,7 @@ void MonitorDevices(HWND hwnd) {
         PublishView(lines, hwnd);
     }
 
-    if (x6Handle) hid_close(x6Handle);
+    x6Handle.close();
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -289,7 +289,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (threshold != 0 && WriteSettingDword(L"LowBatteryThreshold", threshold)) {
             g_lowBatteryThreshold.store(static_cast<std::uint8_t>(threshold));
         }
-        return 0;\n    }
+        return 0;
+    }
     if (msg == WM_DESTROY) {
         g_running.store(false);
         if (g_hidNotification) {
