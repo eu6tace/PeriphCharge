@@ -11,7 +11,10 @@ namespace {
 [[nodiscard]] bool IsDisconnectedError(DWORD error) noexcept {
     return error == ERROR_DEVICE_NOT_CONNECTED ||
            error == ERROR_INVALID_HANDLE ||
-           error == ERROR_GEN_FAILURE;
+           error == ERROR_GEN_FAILURE ||
+           error == ERROR_BROKEN_PIPE ||
+           error == ERROR_NO_DATA ||
+           error == ERROR_PIPE_NOT_CONNECTED;
 }
 
 } // namespace
