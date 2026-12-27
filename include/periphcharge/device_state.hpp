@@ -35,24 +35,56 @@ struct DeviceView {
     ReadingState reading_state{ReadingState::NoReading};
 };
 
+struct DeviceChangeSet {
+    // Includes newly discovered devices and devices returning on the same HID path.
+    std::vector<DiscoveredDevice> arrived;
+    // Devices that were connected before this reconciliation and are now absent.
+    std::vector<DiscoveredDevice> removed;
+};
+
 // UI/monitor-thread-owned state. Callers must serialize access when crossing threads.
 // Reconciliation never opens a device and never sends HID reports.
 class DeviceStateStore final {
 public:
-    void reconcile(const std::vector<DiscoveredDevice>& discovered) {
-        for (auto& entry : entries_) entry.connected = false;
+    [[nodiscard]] DeviceChangeSet reconcile(const std::vector<DiscoveredDevice>& discovered) {
+        DeviceChangeSet changes;
+        std::vector<std::string> previously_connected;
+        previously_connected.reserve(entries_.size());
 
+        for (auto& entry : entries_) {
+            if (entry.connected) previously_connected.push_back(entry.device.path);
+            entry.connected = false;
+        }
+
+        // HID enumeration can expose multiple collections for a physical device.
+        // Keep one state entry per exact path; ignore duplicate path rows in a snapshot.
+        std::vector<std::string_view> seen_paths;
+        seen_paths.reserve(discovered.size());
         for (const auto& device : discovered) {
             if (device.path.empty()) continue;
+            if (std::find(seen_paths.begin(), seen_paths.end(), device.path) != seen_paths.end())
+                continue;
+            seen_paths.push_back(device.path);
+
             auto it = std::find_if(entries_.begin(), entries_.end(),
                 [&](const Entry& entry) { return entry.device.path == device.path; });
             if (it == entries_.end()) {
                 entries_.push_back(Entry{device, true, std::nullopt, 0});
+                changes.arrived.push_back(device);
             } else {
+                if (!it->connected) changes.arrived.push_back(device);
                 it->device = device;
                 it->connected = true;
             }
         }
+
+        for (const auto& path : previously_connected) {
+            const auto it = std::find_if(entries_.begin(), entries_.end(),
+                [&](const Entry& entry) { return entry.device.path == path; });
+            if (it != entries_.end() && !it->connected)
+                changes.removed.push_back(it->device);
+        }
+        return changes;
     }
 
     [[nodiscard]] bool update_reading(std::string_view path, BatteryReading reading,
