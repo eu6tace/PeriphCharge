@@ -80,3 +80,22 @@
 - Активная рабочая ветка для этого блока: work/phase-01-readonly-hid.
 - Цель блока: заменить hid_open_path на Win32 read-only transport и устранить известную ошибку компиляции.
 - Физическая проверка Attack Shark X6 не выполнялась.
+
+
+## Обновление 2026-12-27 — выполнен блок безопасного HID transport
+
+- [x] Удалены passive-path вызовы hid_open_path, hid_read_timeout и hid_close.
+- [x] X6 passive input теперь использует отдельный Win32 ReadOnlyHidInput.
+- [x] CreateFileW запрашивает GENERIC_READ, share mode READ|WRITE; API не предоставляет методов записи/Feature Reports.
+- [x] Overlapped ReadFile имеет timeout, CancelIoEx, ожидание завершения отмены и RAII cleanup.
+- [x] Добавлен тест закрытого transport и отказа на некорректном UTF-8 пути.
+- [x] Assert-based проверки принудительно включены в Release для всех unit-test targets.
+- [x] Исправлен оставшийся буквальный backslash-n в конце WM_COMMAND, обнаруженный после неполного исправления предыдущего commit.
+- [x] Создана consolidated continuation ветка и PR #3 от точного head PR #2.
+- [ ] Windows CI #98: vcpkg PASS; Configure ещё выполняется; Build/Test не запускались.
+- [ ] Проверка реального открытия HID только с GENERIC_READ на Windows и физическом X6 остаётся незакрытой.
+
+Текущая рабочая ветка: work/phase-01-readonly-hid.
+Текущий PR: #3.
+Текущий commit перед обновлением журнала: ad376100e35162a731e347b61db4db4ba6b08e74.
+CI: https://github.com/eu6tace/PeriphCharge/actions/runs/52094868404
