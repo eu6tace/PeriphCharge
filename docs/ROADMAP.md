@@ -29,18 +29,17 @@
 ### Этап 0 — В работе
 - [x] CMake C++20 scaffold и vcpkg manifest присутствуют.
 - [x] GitHub Actions Windows workflow запускается.
-- [ ] Успешный Build на актуальном commit PR #2.
-- [ ] Успешный Test на том же commit.
-
-Последняя проверенная неудача: GitHub Actions run 52094174105. Configure прошёл; Build упал в src/main.cpp на строке 292 из-за буквального backslash-n; Test был пропущен.
+- [x] Исправлена ошибка буквального backslash-n в src/main.cpp (MSVC C2017/C2065/C2143).
+- [x] Windows Configure / Build / Test прошли на commit ad376100e35162a731e347b61db4db4ba6b08e74, GitHub Actions #98.
+- [ ] Повторная проверка текущего doc-ledger commit выполняется в Actions #99.
 
 ### Этап 1 — В работе
 - [x] Парсер X6 проверяет префикс 03 55 40 01 и диапазон процента 0–100.
 - [x] Совпадение только по VID/PID/interface/usage page X6.
 - [x] 1D57:FA56 остаётся detect-only.
 - [ ] Подключить отдельный Win32 transport с CreateFileW и GENERIC_READ; не использовать hid_open_path для passive read.
-- [ ] Проверить тайм-аут, отмену overlapped I/O, disconnect и повторное открытие на Windows.
-- [ ] Закрыть этап успешными Windows tests и аппаратной проверкой, если устройство доступно.
+- [x] Windows compilation и Win32ReadOnlyHidTests прошли в Actions #98.
+- [ ] Подтвердить runtime timeout/cancel/disconnect на Windows и физическом X6; аппаратная проверка недоступна в текущей среде.
 
 ### Этап 2 — Частично реализован, не закрыт
 - [x] HID enumeration для нужных vendor families.
@@ -99,3 +98,6 @@
 Текущий PR: #3.
 Текущий commit перед обновлением журнала: ad376100e35162a731e347b61db4db4ba6b08e74.
 CI: https://github.com/eu6tace/PeriphCharge/actions/runs/52094868404
+
+
+Последнее подтверждение CI: Actions #98 PASS (Configure, Build, Test) на source commit ad376100e35162a731e347b61db4db4ba6b08e74. Ledger-only commit 7bf3e6408145a9997fbcd1204078c989558964b0 имеет отдельный запуск #99; он выполняется. Это не подменяет физическую проверку X6.
