@@ -45,6 +45,7 @@ add_test(NAME low_battery_tests COMMAND LowBatteryTests)
 
 add_executable(Win32ReadOnlyHidTests tests/win32_readonly_hid_tests.cpp src/win32_readonly_hid.cpp)
 target_include_directories(Win32ReadOnlyHidTests PRIVATE include)
+target_compile_definitions(Win32ReadOnlyHidTests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 add_test(NAME win32_readonly_hid_tests COMMAND Win32ReadOnlyHidTests)
 
 foreach(test_target PeriphChargeTests DeviceRegistryTests DeviceStateTests LowBatteryTests Win32ReadOnlyHidTests)
