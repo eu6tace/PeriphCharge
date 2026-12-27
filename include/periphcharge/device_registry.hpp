@@ -34,4 +34,15 @@ inline constexpr std::array<DeviceIdentity, 8> kKnownDevices{{
     }
     return nullptr;
 }
+
+// Only these vendor families are included in the UI catalog. Unknown PIDs
+// inside them remain visible as detection-only and are never opened by a driver.
+[[nodiscard]] constexpr bool isMonitoredVendor(std::uint16_t vid) noexcept {
+    return vid == 0x1D57 || vid == 0x0C45 || vid == 0x046D;
+}
+
+[[nodiscard]] constexpr bool isDetectionOnly(std::uint16_t vid, std::uint16_t pid) noexcept {
+    const auto* identity = findKnownDevice(vid, pid);
+    return identity == nullptr || identity->state == SupportState::DetectOnly;
+}
 }
