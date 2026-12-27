@@ -1,0 +1,98 @@
+#pragma once
+
+#include "periphcharge/driver.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pc {
+
+enum class ReadingState : std::uint8_t {
+    Disconnected,
+    NoReading,
+    Fresh,
+    Stale,
+};
+
+struct DiscoveredDevice {
+    std::string path;
+    std::string name;
+    std::uint16_t vid{};
+    std::uint16_t pid{};
+    int interface_number{-1};
+    std::uint16_t usage_page{};
+};
+
+struct DeviceView {
+    DiscoveredDevice device;
+    bool connected{};
+    std::optional<BatteryReading> battery;
+    std::uint64_t last_report_ms{};
+    ReadingState reading_state{ReadingState::NoReading};
+};
+
+// UI/monitor-thread-owned state. Callers must serialize access when crossing threads.
+// Reconciliation never opens a device and never sends HID reports.
+class DeviceStateStore final {
+public:
+    void reconcile(const std::vector<DiscoveredDevice>& discovered) {
+        for (auto& entry : entries_) entry.connected = false;
+
+        for (const auto& device : discovered) {
+            if (device.path.empty()) continue;
+            auto it = std::find_if(entries_.begin(), entries_.end(),
+                [&](const Entry& entry) { return entry.device.path == device.path; });
+            if (it == entries_.end()) {
+                entries_.push_back(Entry{device, true, std::nullopt, 0});
+            } else {
+                it->device = device;
+                it->connected = true;
+            }
+        }
+    }
+
+    [[nodiscard]] bool update_reading(std::string_view path, BatteryReading reading,
+                                      std::uint64_t now_ms) {
+        if (reading.percent > 100) return false;
+        const auto it = std::find_if(entries_.begin(), entries_.end(),
+            [&](const Entry& entry) { return entry.device.path == path; });
+        if (it == entries_.end() || !it->connected) return false;
+        it->battery = reading;
+        it->last_report_ms = now_ms;
+        return true;
+    }
+
+    [[nodiscard]] std::vector<DeviceView> snapshot(std::uint64_t now_ms,
+                                                    std::uint64_t stale_after_ms = 120000) const {
+        std::vector<DeviceView> result;
+        result.reserve(entries_.size());
+        for (const auto& entry : entries_) {
+            ReadingState state = ReadingState::NoReading;
+            if (!entry.connected) {
+                state = ReadingState::Disconnected;
+            } else if (entry.battery) {
+                state = (now_ms >= entry.last_report_ms &&
+                         now_ms - entry.last_report_ms > stale_after_ms)
+                    ? ReadingState::Stale : ReadingState::Fresh;
+            }
+            result.push_back(DeviceView{entry.device, entry.connected, entry.battery,
+                                        entry.last_report_ms, state});
+        }
+        return result;
+    }
+
+private:
+    struct Entry {
+        DiscoveredDevice device;
+        bool connected{};
+        std::optional<BatteryReading> battery;
+        std::uint64_t last_report_ms{};
+    };
+    std::vector<Entry> entries_;
+};
+
+} // namespace pc
