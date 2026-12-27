@@ -173,8 +173,7 @@ void MonitorDevices(HWND hwnd) {
             for (auto* item = list; item && g_running.load(); item = item->next) {
                 // Only list the requested device families. Unknown PIDs from these
                 // vendors are shown as detection-only and are never opened.
-                if (item->vendor_id != 0x1D57 && item->vendor_id != 0x0C45 &&
-                    item->vendor_id != 0x046D) continue;
+                if (!pc::isMonitoredVendor(item->vendor_id)) continue;
 
                 pc::DiscoveredDevice device;
                 device.path = item->path ? item->path : "";
@@ -195,7 +194,7 @@ void MonitorDevices(HWND hwnd) {
                 }
             }
 
-            states.reconcile(discovered);
+            (void)states.reconcile(discovered);
             if (desiredX6Path != openPath) {
                 x6Handle.close();
                 openPath.clear();
