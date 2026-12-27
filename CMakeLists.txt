@@ -14,10 +14,11 @@ find_package(hidapi CONFIG REQUIRED)
 add_executable(PeriphCharge WIN32
   src/main.cpp
   src/x6_driver.cpp
+  src/win32_readonly_hid.cpp
 )
 target_include_directories(PeriphCharge PRIVATE include)
 target_link_libraries(PeriphCharge PRIVATE hidapi::hidapi user32 shell32 advapi32)
-target_compile_definitions(PeriphCharge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(PeriphCharge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 if(MSVC)
   target_compile_options(PeriphCharge PRIVATE /W4 /permissive- /EHsc)
 else()
