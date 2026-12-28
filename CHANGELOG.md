@@ -1,3 +1,13 @@
+## 2026-12-28 — Phase 2: stable reconciliation correction
+
+### Changed
+- Fixed arrival-event classification in `DeviceStateStore::reconcile`: the previous implementation reset connected flags before processing the new snapshot, then interpreted every existing path as a reconnect. The new logic compares each path against the pre-reconciliation connected-path set, so unchanged enumeration no longer emits false arrival events.
+- This is a state-transition correction only; no HID protocol or I/O behavior changed.
+
+### Validation
+- Windows CI run for commit `c796e3a9ad379df4ca7c35858ab2b584cd5492d9` is required before this correction is considered verified.
+- Previous run #124 built successfully but failed 1 of 5 tests: `device_state_tests`, assertion at line 30 (stable enumeration unexpectedly emitted changes).
+
 # Changelog
 
 All notable project work is recorded here in reverse chronological order. This file records verified repository changes; it does not mark hardware validation complete unless explicitly stated.
