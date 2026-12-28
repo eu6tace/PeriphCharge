@@ -72,7 +72,10 @@ public:
                 entries_.push_back(Entry{device, true, std::nullopt, 0});
                 changes.arrived.push_back(device);
             } else {
-                if (!it->connected) changes.arrived.push_back(device);
+                const bool was_connected = std::find(
+                    previously_connected.begin(), previously_connected.end(), device.path)
+                    != previously_connected.end();
+                if (!was_connected) changes.arrived.push_back(device);
                 it->device = device;
                 it->connected = true;
             }
